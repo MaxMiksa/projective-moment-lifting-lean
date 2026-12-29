@@ -1,0 +1,84 @@
+name: Lean verification
+"on": [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked Lean sources for forbidden shortcuts
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          def strip_comments(src: str) -> str:
+              out, i, n, depth = [], 0, len(src), 0
+              while i < n:
+                  if depth == 0 and src[i:i+2] == "--":
+                      j = src.find("\n", i)
+                      if j == -1:
+                          break
+                      out.append("\n")
+                      i = j + 1
+                  elif src[i:i+2] == "/-":
+                      depth += 1
+                      i += 2
+                  elif depth > 0 and src[i:i+2] == "-/":
+                      depth -= 1
+                      i += 2
+                  elif depth == 0:
+                      out.append(src[i])
+                      i += 1
+                  else:
+                      if src[i] == "\n":
+                          out.append("\n")
+                      i += 1
+              return "".join(out)
+
+          patterns = [
+              (re.compile(r"\bsorry\b"), "sorry"),
+              (re.compile(r"\badmit\b"), "admit"),
+              (re.compile(r"^\s*(?:private\s+|protected\s+)?axiom\b", re.M), "axiom"),
+              (re.compile(r"\bnative_decide\b"), "native_decide"),
+              (re.compile(r"^\s*(?:private\s+|protected\s+)?unsafe\b", re.M), "unsafe"),
+              (re.compile(r"^\s*(?:private\s+|protected\s+)?partial\s+(?:def|theorem|instance)\b", re.M), "partial"),
+              (re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b"), "implemented_by/extern"),
+          ]
+          hits = []
+          for p in sorted(Path(".").rglob("*.lean")):
+              if ".lake" in p.parts:
+                  continue
+              cleaned = strip_comments(p.read_text(encoding="utf-8-sig"))
+              for pat, label in patterns:
+                  if pat.search(cleaned):
+                      hits.append(f"{p}: {label}")
+          assert not hits, f"Forbidden Lean shortcuts found: {hits}"
+          PY
+      - name: Install elan
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build both libraries
+        run: |
+          lake exe cache get
+          lake build ProjectiveMomentLifting Audit
+      - name: Verify dependencies of every audited declaration
+        shell: bash
+        run: |
+          lake env lean Audit.lean | tee "$RUNNER_TEMP/audit.log"
+          python3 - "$RUNNER_TEMP/audit.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          log = Path(sys.argv[1]).read_text(encoding="utf-8")
+          source = Path("Audit.lean").read_text(encoding="utf-8")
+          names = re.findall(r"^#check\s+(\S+)", source, re.M)
+          rows = re.findall(r"'([^']+)' depends on axioms:\s*\[([^\]]+)\]", log)
+          assert names and names == [name for name, _ in rows], (names, rows)
+          assert "s" + "orryAx" not in log
+          for name, deps in rows:
+              assert set(deps.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}, (name, deps)
+          PY

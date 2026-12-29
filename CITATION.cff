@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please cite this software when using the Lean formalization."
+type: software
+title: "Projective measure lifting and the limiting quotient in Gleason stability (Lean 4 formalization)"
+authors:
+  - family-names: Kong
+    given-names: Zheyuan
+    orcid: "https://orcid.org/0009-0003-0213-0845"
+version: "1.0.0"
+license: Apache-2.0
+repository-code: "https://github.com/MaxMiksa/projective-moment-lifting-lean"
