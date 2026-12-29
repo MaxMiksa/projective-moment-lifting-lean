@@ -80,5 +80,5 @@ jobs:
           assert names and names == [name for name, _ in rows], (names, rows)
           assert "s" + "orryAx" not in log
           for name, deps in rows:
-              assert set(deps.split(", ")) <= {"propext", "Classical.choice", "Quot.sound"}, (name, deps)
+              assert {part.strip() for part in deps.split(",") if part.strip()} <= {"propext", "Classical.choice", "Quot.sound"}, (name, deps)
           PY
